@@ -157,6 +157,9 @@ model Order {
   couponId          String?
   notes             String?
   shippingAddress   Json
+  // Filled by the ERP when the parcel leaves
+  courierName       String?
+  trackingNumber    String?
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
   items             OrderItem[]
@@ -168,6 +171,22 @@ model Order {
   @@index([status])
   @@index([couponId])
   @@map("orders")
+}
+
+/// What the ERP still has to be told: event ORDER or CANCEL (see src/lib/erp.ts).
+model ErpOutbox {
+  id        Int       @id @default(autoincrement())
+  orderId   String
+  event     String
+  attempts  Int       @default(0)
+  nextTryAt DateTime  @default(now())
+  sentAt    DateTime?
+  lastError String?
+  createdAt DateTime  @default(now())
+
+  @@unique([orderId, event])
+  @@index([sentAt, nextTryAt])
+  @@map("erp_outbox")
 }
 
 model OrderItem {

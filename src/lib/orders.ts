@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { razorpay } from "@/lib/razorpay";
 import { escapeHtml } from "@/lib/otp";
+import { isErpOrder, queueCancelForErp, queueOrderForErp, sendToErp } from "@/lib/erp";
 import { sendAdminNewOrderEmail, sendEmail, sendOrderConfirmationEmail } from "@/services/email.service";
 
 type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
@@ -145,7 +146,7 @@ export async function finalizePaidCheckout(razorpayOrderId: string, razorpayPaym
         if (res.count !== 1) throw new OutOfStockError(summary.lineItems[i].productName);
       }
 
-      return tx.order.create({
+      const saved = await tx.order.create({
         data: {
           ...base,
           orderNumber,
@@ -156,7 +157,10 @@ export async function finalizePaidCheckout(razorpayOrderId: string, razorpayPaym
           items: { create: items },
         },
       });
+      await queueOrderForErp(tx, saved.id);
+      return saved;
     });
+    if (created) void sendToErp();
     result = { kind: "order", order, created };
   } catch (err) {
     if (!(err instanceof OutOfStockError)) throw err;
@@ -334,6 +338,7 @@ export async function cancelOrder(
       await restoreStockAndCoupon(tx, order);
       return true;
     });
+    if (done) void sendToErp();
     return done ? { ok: true } : { ok: false, status: 409, message: "The order was changed by someone else. Please refresh." };
   }
 
@@ -355,6 +360,7 @@ export async function cancelOrder(
         data: { status: "REFUNDED", paymentStatus: "REFUNDED", razorpayRefundId: refund.id, refundStatus: String(refund.status).toUpperCase() },
       });
     });
+    void sendToErp();
     return { ok: true, refundId: refund.id, refundStatus: String(refund.status) };
   } catch (error) {
     await prisma.order.updateMany({
@@ -369,9 +375,12 @@ export async function cancelOrder(
 
 async function restoreStockAndCoupon(
   tx: Tx,
-  order: { couponId: string | null; items: { productId: string; variantId: string | null; quantity: number }[] }
+  order: { id: string; status: string; couponId: string | null; items: { productId: string; variantId: string | null; quantity: number }[] }
 ) {
-  for (const item of order.items) {
+  // A parcel that already left is counted again by the ERP, when it comes back
+  const goodsAreOut = order.status === "SHIPPED" && (await isErpOrder(order.id, tx));
+  await queueCancelForErp(tx, order.id);
+  for (const item of goodsAreOut ? [] : order.items) {
     if (item.variantId) {
       await tx.productVariant.updateMany({ where: { id: item.variantId }, data: { stock: { increment: item.quantity } } });
     } else {

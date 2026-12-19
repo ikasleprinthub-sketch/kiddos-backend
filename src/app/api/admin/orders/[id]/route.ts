@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { authorizeAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { cancelOrder } from "@/lib/orders";
+import { isErpOrder } from "@/lib/erp";
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const admin = await authorizeAdmin(request);
@@ -58,6 +59,11 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     const result = await cancelOrder(id, { allowed: ADMIN_CANCELLABLE });
     if (!result.ok) return NextResponse.json({ message: result.message }, { status: result.status });
     return NextResponse.json({ order: await loadOrder(id), refundId: result.refundId });
+  }
+
+  // Packed and shipped in the ERP, which sends the new status here: one place, so both always agree
+  if (status !== undefined && status !== existing.status && (await isErpOrder(id))) {
+    return NextResponse.json({ message: "This order is handled in the ERP. Change its status there, on the Online Orders page." }, { status: 409 });
   }
 
   const isPaidOnline = existing.paymentMethod === "RAZORPAY" && existing.paymentStatus === "PAID";
