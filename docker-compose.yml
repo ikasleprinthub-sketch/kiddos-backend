@@ -13,7 +13,7 @@ services:
     ports:
       # Reachable only from this machine (for admin tools / backups over SSH). The api container
       # talks to Postgres over the internal Docker network and doesn't need this port at all.
-      - '127.0.0.1:5433:5432'
+      - '127.0.0.1:5435:5432'
     volumes:
       - kiddos_pgdata:/var/lib/postgresql/data
     healthcheck:
