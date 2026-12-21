@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { applyErpStatus, applyErpStock, erpConnected, erpOrderItems, isFromErp } from "@/lib/erp";
+import { dashboardData } from "@/lib/dashboard";
 import { cancelOrder } from "@/lib/orders";
 import { prisma } from "@/lib/prisma";
 
@@ -20,6 +21,8 @@ export async function POST(request: NextRequest) {
   switch (body?.event) {
     case "PING":
       return NextResponse.json({ ok: true });
+    case "DASHBOARD":
+      return NextResponse.json({ ok: true, ...(await dashboardData()) });
     case "STATUS": {
       const result = await applyErpStatus(body);
       return NextResponse.json(result.body, { status: result.status });
